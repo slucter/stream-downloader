@@ -96,6 +96,89 @@ function parseVideoFromHtml(html: string): string | null {
   return null;
 }
 
+/** Deteksi URL TikTok (vt.tiktok.com, www.tiktok.com, tiktok.com) */
+function isTikTokHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "tiktok.com" || h === "www.tiktok.com" || h === "vt.tiktok.com";
+}
+
+/** Ekstrak URL video dari HTML TikTok (SIGI_STATE, __UNIVERSAL_DATA_FOR_REHYDRATION__, atau regex playAddr/downloadAddr). */
+function tryTikTokVideo(html: string): string | null {
+  // 1. SIGI_STATE — script id="SIGI_STATE" type="application/json"
+  const sigiMatch = html.match(/<script[^>]+id=["']SIGI_STATE["'][^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i)
+    || html.match(/<script[^>]*type=["']application\/json["'][^>]*id=["']SIGI_STATE["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (sigiMatch) {
+    try {
+      const raw = sigiMatch[1].replace(/\\\\"/g, '"').trim();
+      const data = JSON.parse(raw) as Record<string, unknown>;
+      const url = findPlayOrDownloadAddr(data);
+      if (url) return url;
+    } catch {
+      /* ignore parse error */
+    }
+  }
+
+  // 2. __UNIVERSAL_DATA_FOR_REHYDRATION__ (assign ke variabel)
+  const rehydrateMatch = html.match(/__UNIVERSAL_DATA_FOR_REHYDRATION__\s*=\s*({[\s\S]*?});\s*(?:<\/script>|$)/);
+  if (rehydrateMatch) {
+    try {
+      const data = JSON.parse(rehydrateMatch[1]) as Record<string, unknown>;
+      const url = findPlayOrDownloadAddr(data);
+      if (url) return url;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // 3. Regex fallback: "playAddr":"..." atau "downloadAddr":"..." (escaped atau plain)
+  const patterns = [
+    /"playAddr"\s*:\s*"((https?:\\?\/\\?\/[^"\\]+))"/,
+    /"downloadAddr"\s*:\s*"((https?:\\?\/\\?\/[^"\\]+))"/,
+    /"playAddr"\s*:\s*"(https:\/\/[^"]+)"/,
+    /"downloadAddr"\s*:\s*"(https:\/\/[^"]+)"/,
+  ];
+  for (const re of patterns) {
+    const m = html.match(re);
+    if (m) {
+      let u = m[1].replace(/\\\//g, "/").replace(/\\"/g, '"').trim();
+      if (u.startsWith("http") && u.length < 800) return u;
+    }
+  }
+
+  return null;
+}
+
+function findPlayOrDownloadAddr(obj: unknown): string | null {
+  if (obj === null || typeof obj !== "object") return null;
+  const o = obj as Record<string, unknown>;
+  if (typeof o.playAddr === "string" && o.playAddr.startsWith("http")) return o.playAddr;
+  if (typeof o.downloadAddr === "string" && o.downloadAddr.startsWith("http")) return o.downloadAddr;
+  for (const v of Object.values(o)) {
+    const found = findPlayOrDownloadAddr(v);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Fallback: ambil URL unduhan TikTok lewat API publik (tanpa watermark). */
+async function tryTikTokExternalApi(tiktokUrl: string): Promise<string | null> {
+  const apiUrl = `https://tdownv4.sl-bjs.workers.dev/?down=${encodeURIComponent(tiktokUrl)}`;
+  try {
+    const res = await fetch(apiUrl, {
+      method: "GET",
+      headers: { "User-Agent": UA },
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { download_url?: string };
+    const url = typeof data?.download_url === "string" && data.download_url.startsWith("http") ? data.download_url : null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 /** Winvidplay/Vidoy: video ada di embed.php. Coba dari main page id, atau dari iframe page fullURL. */
 async function tryWinvidplayEmbed(
   pageUrl: string,
@@ -187,8 +270,15 @@ export async function POST(request: NextRequest) {
     const host = parsed.hostname.toLowerCase();
 
     let videoUrl: string | null = null;
+    let originForResponse = pageOrigin;
 
-    if (host.includes("winvidplay") || host.includes("vidoy.com")) {
+    if (isTikTokHost(host)) {
+      originForResponse = "https://www.tiktok.com";
+      videoUrl = tryTikTokVideo(html);
+      if (!videoUrl) videoUrl = await tryTikTokExternalApi(res.url || targetUrl);
+    }
+
+    if (!videoUrl && (host.includes("winvidplay") || host.includes("vidoy.com"))) {
       videoUrl = await tryWinvidplayEmbed(targetUrl, html, pageOrigin);
     }
 
@@ -209,7 +299,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ success: true, videoUrl, pageOrigin });
+    return NextResponse.json({ success: true, videoUrl, pageOrigin: originForResponse });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Unknown error";
     return NextResponse.json({ success: false, error: message }, { status: 500 });

@@ -23,8 +23,20 @@ function isVideoUrl(url: string): boolean {
   try {
     const u = url.toLowerCase();
     if (u.includes(".mp4") || u.includes(".m3u8") || u.includes(".webm")) return true;
-    if (u.includes("video") && (u.includes("googlevideo") || u.includes("akamai") || u.includes("cloudfront"))) return true;
+    if (u.includes("video") && (u.includes("googlevideo") || u.includes("akamai") || u.includes("cloudfront") || u.includes("tiktok"))) return true;
+    if (u.includes("tiktok") && (u.includes("video") || u.includes("play") || u.includes("cdn"))) return true;
+    if (u.includes("tiktokcdn") || u.includes("tiktokcdn-us") || (u.includes("akamaized") && u.includes("tiktok"))) return true;
+    if (u.includes("/video/tos/") || (u.includes("tiktok") && u.includes("tos/"))) return true;
     return false;
+  } catch {
+    return false;
+  }
+}
+
+function isTikTokUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "tiktok.com" || host === "www.tiktok.com" || host === "vt.tiktok.com";
   } catch {
     return false;
   }
@@ -62,8 +74,14 @@ export async function POST(request: NextRequest) {
     });
 
     const page = await context.newPage();
+    const isTikTok = isTikTokUrl(targetUrl);
 
-    await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 25000 });
+    if (isTikTok) {
+      await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 35000 });
+      await page.waitForTimeout(4000);
+    } else {
+      await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 25000 });
+    }
 
     for (const selector of SELECTORS_TO_CLICK) {
       try {
@@ -77,7 +95,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(isTikTok ? 4000 : 2000);
 
     const iframes = await page.frames();
     for (const frame of iframes) {
@@ -104,10 +122,13 @@ export async function POST(request: NextRequest) {
     });
     if (mainSrc && isVideoUrl(mainSrc)) videoUrls.push(mainSrc);
 
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(isTikTok ? 5000 : 3000);
 
     const unique = [...new Set(videoUrls)];
-    const videoUrl = unique.find((u) => /\.mp4(\?|$)/i.test(u)) || unique.find((u) => /\.m3u8(\?|$)/i.test(u)) || unique[0];
+    let videoUrl = unique.find((u) => /\.mp4(\?|$)/i.test(u)) || unique.find((u) => /\.m3u8(\?|$)/i.test(u)) || unique[0];
+    if (!videoUrl && isTikTok) {
+      videoUrl = unique.find((u) => u.includes("tiktokcdn") || u.includes("tiktok")) || unique[0];
+    }
 
     if (browser) await browser.close();
 
@@ -121,7 +142,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const pageOrigin = new URL(targetUrl).origin;
+    const pageOrigin = isTikTok ? "https://www.tiktok.com" : new URL(targetUrl).origin;
     return NextResponse.json({ success: true, videoUrl, pageOrigin });
   } catch (e: unknown) {
     if (browser) await browser.close().catch(() => {});
