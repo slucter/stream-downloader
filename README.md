@@ -1,4 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+Aplikasi web untuk **stream dan download video** dari link stream (Doods, Lixstream, Videy, Winvidplay, Terabox, dll) **tanpa iklan** — tanpa redirect dan spam iklan saat klik play.
+
+## Fitur
+
+- **Home**: input satu link stream → Buka
+- **Watch**: video diputar di player bersih (tanpa iklan) + tombol download
+- **Tiga cara ambil video** (otomatis fallback):
+  1. **Fetch + parse** — ambil HTML, cari URL video (termasuk embed Winvidplay)
+  2. **Simulasi klik (browser)** — buka halaman stream di browser headless, klik area play, tangkap URL video (perlu Chromium, lihat bawah)
+  3. **Manual** — jika keduanya gagal: buka link stream di tab baru, klik sampai video jalan, copy URL video dari DevTools → Network, tempel di form "Tempel URL video langsung"
+- **SEO**: meta, keywords, sitemap, robots — mudah dikonfigurasi
+
+### Menjalankan ekstraksi dengan simulasi klik (opsional)
+
+Agar opsi "simulasi klik" berfungsi, pasang Chromium untuk Playwright sekali (perlu koneksi internet):
+
+```bash
+npx playwright install chromium
+```
+
+## Konfigurasi SEO (untuk deploy)
+
+Edit `src/app/site-config.ts` atau set environment variables:
+
+- `NEXT_PUBLIC_SITE_NAME` — judul situs
+- `NEXT_PUBLIC_SITE_DESCRIPTION` — deskripsi
+- `NEXT_PUBLIC_BASE_URL` — URL production (untuk sitemap/OG)
+
+Contoh: copy `.env.example` ke `.env.local` dan isi nilai production.
+
+Keyword yang sudah diset: Stream video downloader, Doods stream downloader, Lixstream downloader, Videy stream downloader, Terabox video stream downloader, Winvidplay downloader, dll.
 
 ## Getting Started
 
