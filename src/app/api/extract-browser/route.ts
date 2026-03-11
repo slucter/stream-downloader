@@ -101,9 +101,9 @@ export async function POST(request: NextRequest) {
     for (const frame of iframes) {
       try {
         const src = await frame.evaluate(() => {
-          const v = document.querySelector("video");
+          const v = document.querySelector("video") as HTMLVideoElement | null;
           if (v?.src) return v.src;
-          const s = document.querySelector("source");
+          const s = document.querySelector("source") as HTMLSourceElement | null;
           if (s?.src) return s.src;
           return null;
         });
@@ -114,9 +114,9 @@ export async function POST(request: NextRequest) {
     }
 
     const mainSrc = await page.evaluate(() => {
-      const v = document.querySelector("video");
+      const v = document.querySelector("video") as HTMLVideoElement | null;
       if (v?.src) return v.src;
-      const s = document.querySelector("source[src]");
+      const s = document.querySelector("source[src]") as HTMLSourceElement | null;
       if (s?.src) return s.src;
       return null;
     });

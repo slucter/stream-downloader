@@ -5,7 +5,7 @@ import zh from "./messages/zh";
 import ru from "./messages/ru";
 import es from "./messages/es";
 
-const messagesMap: Record<Locale, Messages> = { id, en, zh, ru, es };
+const messagesMap = { id, en, zh, ru, es } as unknown as Record<Locale, Messages>;
 
 export const DEFAULT_LOCALE: Locale = "en";
 export const COOKIE_NAME = "locale";
